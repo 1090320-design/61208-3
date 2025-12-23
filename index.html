@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>滑鼠左右鍵挑戰 - 無限升級版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Noto+Sans+TC:wght@500;900&display=swap');
+
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+            background-color: #1a1a2e;
+            color: white;
+            touch-action: manipulation;
+        }
+
+        .score-text {
+            font-family: 'Black Ops One', cursive;
+            text-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
+            transition: transform 0.05s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .click-animate {
+            transform: scale(1.15);
+            color: #60a5fa;
+        }
+
+        .progress-fill {
+            transition: width 0.1s linear, background-color 0.3s;
+        }
+
+        @keyframes winPulse {
+            0% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0.7); }
+            70% { box-shadow: 0 0 0 20px rgba(255, 215, 0, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 215, 0, 0); }
+        }
+
+        .win-btn {
+            animation: winPulse 2s infinite;
+        }
+
+        .blink {
+            animation: opacityPulse 1.5s infinite;
+        }
+
+        @keyframes opacityPulse {
+            0%, 100% { opacity: 0.6; }
+            50% { opacity: 1; }
+        }
+
+        .mouse-icon {
+            border: 2px solid rgba(255,255,255,0.3);
+            border-radius: 20px;
+            width: 40px;
+            height: 60px;
+            position: relative;
+        }
+        .mouse-icon::before {
+            content: '';
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 2px;
+            height: 15px;
+            background: rgba(255,255,255,0.3);
+        }
+        .mouse-active-left { background: linear-gradient(90deg, #3b82f6 50%, transparent 50%); border-color: #3b82f6; }
+        .mouse-active-right { background: linear-gradient(90deg, transparent 50%, #ef4444 50%); border-color: #ef4444; }
+
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-center relative">
+
+    <canvas id="confetti-canvas" class="absolute top-0 left-0 w-full h-full pointer-events-none z-50"></canvas>
+
+    <div id="game-container" class="z-10 text-center w-full max-w-md p-4">
+        
+        <!-- 頂部指示與關卡 -->
+        <div class="mb-8 space-y-2">
+            <!-- 關卡標籤 -->
+            <div class="flex justify-center mb-2">
+                <span id="level-badge" class="px-4 py-1 bg-gradient-to-r from-yellow-600 to-red-600 rounded-full text-sm font-black tracking-widest border border-yellow-400/50 shadow-lg">
+                    LEVEL 1
+                </span>
+            </div>
+            
+            <h1 class="text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-500">
+                滑鼠連擊挑戰
+            </h1>
+            <p class="text-gray-400 text-sm blink">狂按滑鼠 <span class="text-blue-400">左鍵</span> 或 <span class="text-red-400">右鍵</span></p>
+        </div>
+
+        <!-- 分數顯示 -->
+        <div class="relative mb-12 group cursor-pointer" id="click-area">
+            <div class="absolute inset-0 bg-blue-500 blur-[60px] opacity-20 rounded-full"></div>
+            <div id="score" class="score-text text-[150px] leading-none font-bold text-white relative z-10 select-none">
+                0
+            </div>
+            <div class="mt-4 flex justify-center gap-4 opacity-50">
+                <div id="mouse-indicator" class="mouse-icon"></div>
+            </div>
+        </div>
+
+        <!-- 進度條 -->
+        <div class="w-full bg-gray-700 rounded-full h-6 mb-4 overflow-hidden border border-gray-600 shadow-inner">
+            <div id="progress-bar" class="progress-fill bg-gradient-to-r from-blue-600 to-purple-600 h-full rounded-full w-0 flex items-center justify-end pr-2">
+                <span id="percent-text" class="text-xs font-bold text-white hidden">0%</span>
+            </div>
+        </div>
+        
+        <!-- 動態目標文字 -->
+        <p id="target-text" class="text-gray-500 text-xs mt-2 font-mono">目標：100</p>
+    </div>
+
+    <!-- 勝利視窗 -->
+    <div id="win-modal" class="fixed inset-0 z-40 bg-black/80 flex items-center justify-center hidden backdrop-blur-sm">
+        <div class="bg-gray-800 p-8 rounded-2xl shadow-2xl text-center border-2 border-yellow-500 max-w-sm w-full transform scale-95 opacity-0 transition-all duration-300" id="win-content">
+            <div class="text-6xl mb-4">👑</div>
+            <h2 class="text-4xl font-black text-yellow-400 mb-2">關卡完成!</h2>
+            <p class="text-gray-300 mb-6">手指超快！準備好挑戰下一關了嗎？</p>
+            <button id="next-level-btn" onclick="nextLevel()" class="win-btn bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-3 px-8 rounded-full text-xl transition transform hover:scale-105 active:scale-95 shadow-lg">
+                挑戰 Level 2
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // 遊戲變數
+        let score = 0;
+        let currentLevel = 1;
+        let currentTarget = 100; // 初始目標
+        let isWon = false;
+
+        // DOM 元素
+        const scoreEl = document.getElementById('score');
+        const progressBar = document.getElementById('progress-bar');
+        const percentText = document.getElementById('percent-text');
+        const winModal = document.getElementById('win-modal');
+        const winContent = document.getElementById('win-content');
+        const mouseIcon = document.getElementById('mouse-indicator');
+        const levelBadge = document.getElementById('level-badge');
+        const targetText = document.getElementById('target-text');
+        const nextLevelBtn = document.getElementById('next-level-btn');
+        const canvas = document.getElementById('confetti-canvas');
+        const ctx = canvas.getContext('2d');
+
+        // 初始化
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+
+        document.addEventListener('contextmenu', event => event.preventDefault());
+
+        document.addEventListener('mousedown', (e) => {
+            handleInput(e.button);
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'Enter') {
+                handleInput(0);
+            }
+        });
+
+        document.addEventListener('touchstart', (e) => {
+            e.preventDefault(); 
+            handleInput(0);
+        }, { passive: false });
+
+        function handleInput(buttonCode) {
+            if (isWon) return;
+
+            score++;
+            updateUI();
+            triggerClickAnimation();
+            
+            if (buttonCode === 0) {
+                mouseIcon.className = 'mouse-icon mouse-active-left';
+            } else if (buttonCode === 2) {
+                mouseIcon.className = 'mouse-icon mouse-active-right';
+            }
+            
+            setTimeout(() => {
+                mouseIcon.className = 'mouse-icon';
+            }, 150);
+
+            if (score >= currentTarget) {
+                winGame();
+            }
+        }
+
+        function updateUI() {
+            scoreEl.textContent = score;
+
+            const percentage = Math.min((score / currentTarget) * 100, 100);
+            progressBar.style.width = `${percentage}%`;
+            
+            if (percentage > 80) {
+                progressBar.classList.remove('from-blue-600', 'to-purple-600');
+                progressBar.classList.add('bg-gradient-to-r', 'from-orange-500', 'to-red-600');
+            }
+
+            if (percentage > 10) {
+                percentText.classList.remove('hidden');
+                percentText.textContent = `${Math.floor(percentage)}%`;
+            } else {
+                percentText.classList.add('hidden');
+            }
+        }
+
+        function triggerClickAnimation() {
+            scoreEl.classList.remove('click-animate');
+            void scoreEl.offsetWidth;
+            scoreEl.classList.add('click-animate');
+        }
+
+        function winGame() {
+            isWon = true;
+            scoreEl.textContent = currentTarget;
+            
+            // 更新按鈕文字預告下一關
+            nextLevelBtn.textContent = `挑戰 Level ${currentLevel + 1}`;
+            
+            winModal.classList.remove('hidden');
+            setTimeout(() => {
+                winContent.classList.remove('scale-95', 'opacity-0');
+                winContent.classList.add('scale-100', 'opacity-100');
+            }, 10);
+
+            startConfetti();
+        }
+
+        // 進入下一關的函式
+        function nextLevel() {
+            // 升級邏輯
+            currentLevel++;
+            currentTarget += 100;
+            score = 0;
+            isWon = false;
+            
+            // 更新 UI 顯示新的關卡與目標
+            levelBadge.textContent = `LEVEL ${currentLevel}`;
+            targetText.textContent = `目標：${currentTarget}`;
+            scoreEl.textContent = '0';
+            
+            // 重置進度條
+            progressBar.style.width = '0%';
+            percentText.classList.add('hidden');
+            progressBar.classList.remove('bg-gradient-to-r', 'from-orange-500', 'to-red-600');
+            progressBar.classList.add('from-blue-600', 'to-purple-600');
+            
+            // 隱藏視窗
+            winContent.classList.add('scale-95', 'opacity-0');
+            winContent.classList.remove('scale-100', 'opacity-100');
+            setTimeout(() => {
+                winModal.classList.add('hidden');
+            }, 300);
+
+            stopConfetti();
+        }
+
+        // --- 撒花系統 ---
+        let particles = [];
+        let animationId;
+
+        function startConfetti() {
+            particles = [];
+            for (let i = 0; i < 150; i++) {
+                particles.push(createParticle());
+            }
+            animateConfetti();
+        }
+
+        function createParticle() {
+            const colors = ['#FFD700', '#FF6347', '#32CD32', '#00BFFF', '#FF69B4'];
+            return {
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height - canvas.height,
+                size: Math.random() * 8 + 4,
+                color: colors[Math.floor(Math.random() * colors.length)],
+                speedY: Math.random() * 3 + 2,
+                speedX: Math.random() * 2 - 1,
+                rotation: Math.random() * 360,
+                rotationSpeed: Math.random() * 5 - 2
+            };
+        }
+
+        function animateConfetti() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            particles.forEach((p, index) => {
+                p.y += p.speedY;
+                p.x += p.speedX;
+                p.rotation += p.rotationSpeed;
+
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rotation * Math.PI / 180);
+                ctx.fillStyle = p.color;
+                ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+                ctx.restore();
+
+                if (p.y > canvas.height) {
+                    particles[index] = createParticle();
+                    particles[index].y = -10;
+                }
+            });
+
+            if (isWon) {
+                animationId = requestAnimationFrame(animateConfetti);
+            }
+        }
+
+        function stopConfetti() {
+            cancelAnimationFrame(animationId);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+    </script>
+</body>
+</html>
